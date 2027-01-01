@@ -45,33 +45,31 @@ By default, if you don't addEntry during the 10 minutes timer, to avoid gaps (an
 	this.loggingService = new FakeGatoHistoryService(accessoryType, Accessory, {size:length,disableRepeatLastData:true});
 ```
 
-Values that are missing from an entry are not sent to Eve (they are not replaced by 0), and an entry without any value for the accessory type is ignored. Values are kept within the limits of the Eve protocol: power from 0 to 6553.5 W, light level up to 65535 lux.
-
 Depending on your accessory type:
 
 * Add entries to history of accessory emulating **Eve Weather** (TempSensor Service) using something like this:
 
 		this.loggingService.addEntry({time: Math.round(new Date().valueOf() / 1000), temp: this.temperature, pressure: this.airPressure, humidity: this.humidity});
 
-	AirPressure is in mbar, Temperature in Celsius, Humidity in %. Entries are internally averaged and sent every 10 minutes using the global fakegato timer. The temperature sensor needs to implement the `Characteristic.TemperatureDisplayUnits` Characteristic set to `Celsius`. The average takes into account how long each value lasted, so you can send an entry only when the value changes. Average is done independently on each quantity (i.e. you may different periods, and entries with only one or two quantities)
+	AirPressure is in mbar, Temperature in Celsius, Humidity in %. Entries are internally averaged and sent every 10 minutes using the global fakegato timer. The temperature sensor needs to implement the `Characteristic.TemperatureDisplayUnits` Characteristic set to `Celsius`. Your entries should be in any case periodic, in order to avoid error with the average. Average is done independently on each quantity (i.e. you may different periods, and entries with only one or two quantities)
 
 * Add entries to history of accessory emulating **Eve Energy** (Outlet service) using something like this:
 
 		this.loggingService.addEntry({time: Math.round(new Date().valueOf() / 1000), power: this.power});
 
-	Power is in Watt. Entries are internally averaged and sent every 10 minutes using the global fakegato timer. The average takes into account how long each value lasted, so you can send an entry only when the value changes.
+	Power is in Watt. Entries are internally averaged and sent every 10 minutes using the global fakegato timer. To have good accuracy, your entries should be in any case periodic, in order to avoid error with the average.
 
 * Add entries to history of accessory emulating **Eve Room** (TempSensor, HumiditySensor and AirQuality Services) using something like this:
 
 		this.loggingService.addEntry({time: Math.round(new Date().valueOf() / 1000), temp: this.temperature, humidity: this.humidity, ppm: this.ppm});
 
-	Temperature in Celsius, Humidity in %. Entries are internally averaged and sent every 10 minutes using the global fakegato timer. The average takes into account how long each value lasted, so you can send an entry only when the value changes. Average is done independently on each quantity (i.e. you may different periods, and entries with only one or two quantities)
+	Temperature in Celsius, Humidity in %. Entries are internally averaged and sent every 10 minutes using the global fakegato timer. Your entries should be in any case periodic, in order to avoid error with the average. Average is done independently on each quantity (i.e. you may different periods, and entries with only one or two quantities)
 
 * Add entries to history of accessory emulating **Eve Room 2** (TempSensor, HumiditySensor and AirQuality Services) using something like this:
 
   this.loggingService.addEntry({time: Math.round(new Date().valueOf() / 1000), temp: this.temperature, humidity: this.humidity, voc: this.voc});
 
-  Temperature in Celsius, Humidity in % and VOC in µg/m3. The Eve App will convert µg/m3 to ppb (by dividing by 4.57). Entries are internally averaged and sent every 10 minutes using the global fakegato timer. The average takes into account how long each value lasted, so you can send an entry only when the value changes. Average is done independently on each quantity (i.e. you may different periods, and entries with only one or two quantities)
+  Temperature in Celsius, Humidity in % and VOC in µg/m3. The Eve App will convert µg/m3 to ppb (by dividing by 4.57). Entries are internally averaged and sent every 10 minutes using the global fakegato timer. Your entries should be in any case periodic, in order to avoid error with the average. Average is done independently on each quantity (i.e. you may different periods, and entries with only one or two quantities)
 
 * Add entries to history of accessory emulating **Eve Door** (ContactSensor service) using something like this on every status change:
 
@@ -110,7 +108,7 @@ Depending on your accessory type:
 
   This is a sample power / switch device, and in the sample I'm sending the current power usage then updating the on/off status of the device.  For best results send power and on/off status separately.  Power on a regular interval and on/off when the device status changes.
 
-	Contact, Status, Motion and Leak are states: they are directly added to history records, and repeated every 10 minutes.  The other values are averaged over the history interval.
+	Temperature, Humidity, Pressure, Power and lux entries are averaged over the history interval.  Contact, Status, Motion, setTemp and valvePosition are directly added to history records.
 
   valid entry | Characteristic
   --- | ---
@@ -118,15 +116,14 @@ Depending on your accessory type:
   humidity | humidity in percentage ( value averaged over 10 minutes )
   pressure | pressure ( value averaged over 10 minutes )
   power | Current usage in watts ( value averaged over 10 minutes )
-  ppm | Parts per million ( value averaged over 10 minutes )
+  ppm | Parts per million
   contact | contact sensor state ( 0 / 1 )
   status | switch status ( 0 / 1 )
   motion | motion sensor state ( 0 / 1 )
-  leak | leak sensor state ( 0 / 1 )
-  voc | µg/m3 ( value averaged over 10 minutes )
-  setTemp | Temperature in celcius ( value averaged over 10 minutes )
-  valvePosition | valvePosition in percentage ( value averaged over 10 minutes )
-  lux | light level in lux ( value averaged over 10 minutes )
+  voc | µg/m3
+  setTemp | Temperature in celcius
+  valvePosition | valvePosition in percentage
+  lux | light level in lux
 
 For Energy and Door accessories it is also worth to add the custom characteristic E863F112 for resetting, respectively, the Total Consumption accumulated value or the Aperture Counter (not the history). See Wiki. The value of this characteristic is changed whenever the reset button is tapped on Eve, so it can be used to reset the locally stored value. The value seems to be the number of seconds from 1.1.2001. I left this characteristics out of fakegato-history because it is not part of the common  history service.
 
@@ -134,7 +131,7 @@ For Door and Motion you may want to add characteristic E863F11A for setting the 
 
 For Aqua you need to add E863F131 and E863F11D characteristics in order to make Eve recognize the accessory, and to set last activation, total water consumption and flux (see wiki). You MUST also set a proper value in E863F131, even if your plugin does not actively set these quantities, otherwise Eve will not communicate properly. See wiki for an example proper value.
 
-If your "weather" or "room" plugin don't send addEntry for a short time (supposedly less than 1h - need feedback), the graph will draw a straight line from the last data received to the new data received. Instead, if your plugin don't send addEntry for "weather" and "room" for a long time (supposedly more than few hours - need feedback), the graph will show "no data for the period". Take this in consideration if your sensor does not send entries if the difference from the previous one is small, you will end up with holes in the history. This is not currently addresses by fakegato, you should add extra entries if needed.
+If your "weather" or "room" plugin don't send addEntry for a short time (supposedly less than 1h - need feedback), the graph will draw a straight line from the last data received to the new data received. Instead, if your plugin don't send addEntry for "weather" and "room" for a long time (supposedly more than few hours - need feedback), the graph will show "no data for the period". Take this in consideration if your sensor does not send entries if the difference from the previous one is small, you will end up with holes in the history. This is not currently addresses by fakegato, you should add extra entries if needed. Note that if you do not send a new entry at least every 10 minutes, the average will be 0, and you will a zero entry. This will be fixed soon.
 
 ### Advanced Options
 
@@ -163,7 +160,7 @@ element.fakegatoService = new this.FakeGatoHistoryService(element.type, accessor
 
 ### History Persistence
 
-It is possible to persist data to disk or to Google Drive to avoid loosing part of the history not yet downloaded by Eve on restart or system crash. On the local filesystem the saves are grouped, because the whole file is written each time: at most one every 60 minutes per accessory (see `saveMinutes`), plus one when Homebridge stops. Only a power cut or a killed process can lose the entries added since the last save. On Google Drive, data is saved every 10min for "weather" and "room", on every event and every 10 minutes for "door" and "motion", on every event for other types.
+It is possible to persist data to disk or to Google Drive to avoid loosing part of the history not yet downloaded by Eve on restart or system crash. Data is saved every 10min for "weather" and "room", on every event and every 10 minutes for "door" and "motion", on every event for other types.
 
 Data will be saved, either on local filesystem or on google drive, in JSON files, one for each persisted accessory, with filename in the form *hostname_accessoryDisplayName_persist.json*. In order to reset the persisted data, simply delete these files.
 
@@ -177,14 +174,11 @@ In order to enable persistence on local disk, when instantiating the FakeGatoHis
 this.loggingService = new FakeGatoHistoryService(accessoryType, Accessory, {
 	size:length, 				// optional - if you still need to specify the length
 	storage:'fs',
-	saveMinutes:60, 			// optional - minimum time between two saves of the same accessory, 0 to save at each entry
 	path:'/place/to/store/my/persistence/'  // if empty it will be used the -U homebridge option if present, or .homebridge in the user's home folder
 });
 ```
 
 #### Google Drive
-The `googleapis` package is heavy and only needed for Google Drive, so it is not installed with fakegato-history anymore. If you use Google Drive, add it to your plugin (`npm install googleapis`). Without it, a message is logged and the history is saved on the local disk, in the `keyPath` folder.
-
 In order to enable persistence on Google Drive, when instantiating the FakeGatoHistoryService, the third argument become an object with these attributes:
 ```
 this.loggingService = new FakeGatoHistoryService(accessoryType, Accessory, {
@@ -197,7 +191,7 @@ this.loggingService = new FakeGatoHistoryService(accessoryType, Accessory, {
 For the setup of Google Drive, please follow the Google Drive Quickstart for Node.js instructions from https://developers.google.com/drive/api/quickstart/nodejs, except for these changes:
 * In Step 7 of "Authorize credentials for a desktop application" rename the downloaded file to "client_secret.json" and put it in fakegato-history directory.
 * Skip "Setup the sample"
-* Run the quickstartGoogleDrive.js included with this module (it needs `npm install googleapis @google-cloud/local-auth`). You need to run the command from fakegato-history directory. After authoeizing the app onto Google website a file "drive-nodejs-quickstart.json" is created in the same directory
+* Run the quickstartGoogleDrive.js included with this module. You need to run the command from fakegato-history directory. After authoeizing the app onto Google website a file "drive-nodejs-quickstart.json" is created in the same directory
 * Copy files "client_secret.json" and "drive-nodejs-quickstart.json in your keyPath
 
 ##### Additional notes for Google Drive

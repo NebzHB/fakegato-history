@@ -1,17 +1,3 @@
-### v0.7.0
-- googleapis is now optional: it is only loaded, and only has to be installed, when Google Drive is used
-- The history starts again when its file is empty or damaged, instead of staying blocked
-- Files are replaced safely, and saves are grouped (at most one every `saveMinutes`, 60 by default, and when the process stops)
-- Values are kept within the limits of the protocol (power above 6553.5 W, negative power, light level above 65535 lux)
-- Missing values are not sent as 0 anymore
-- The 10 minutes average takes into account how long each value lasted
-- Custom type: states are repeated, all the measures are averaged, ppm has its own signature
-- Custom type: added leak sensors
-- Thermo: entries go through the internal timer
-- Once the memory has rolled, a request for an old entry starts from the oldest one
-- The first entry requested after a restart is not lost anymore
-- Automatic tests
-
 ### v0.6.0
 - Added support for custom accessory types which allow combo devices like a power sensor and switch or motion and temperature
 - Removed dependancy on moment package
