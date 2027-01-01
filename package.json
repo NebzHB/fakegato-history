@@ -12,8 +12,15 @@
     "homebridge": ">=0.4.0"
   },
   "dependencies": {
-    "googleapis": ">39.1.0",
     "debug": "^2.2.0"
+  },
+  "peerDependencies": {
+    "googleapis": ">39.1.0"
+  },
+  "peerDependenciesMeta": {
+    "googleapis": {
+      "optional": true
+    }
   },
   "author": "simont77",
   "license": "MIT",

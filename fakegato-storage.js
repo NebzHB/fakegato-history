@@ -8,7 +8,13 @@ var os = require('os');
 var path = require('path');
 var hostname = os.hostname().split(".")[0];
 
-var googleDrive = require('./lib/googleDrive').drive;
+// googleapis is heavy (250 MB on disk, 100 MB in memory): it is an optional dependency, only loaded when Google Drive is used
+var googleDrive;
+function loadGoogleDrive() {
+	if (!googleDrive)
+		googleDrive = require('./lib/googleDrive').drive;
+	return googleDrive;
+}
 
 var fileSuffix = '_persist.json';
 
@@ -45,6 +51,16 @@ class FakeGatoStorage {
 			};
 			var onReady = typeof (params.onReady) == 'function' ? params.onReady : function () { }.bind(this);
 
+			if (newWriter.storage == 'googleDrive') {
+				try {
+					loadGoogleDrive();
+				} catch (e) { // not installed: keep the history on the local disk instead of losing it
+					this._logError("** Fakegato-storage Google Drive can't be used (is the 'googleapis' package installed?), the history is saved on the local disk :", String(e.message).split("\n")[0]);
+					newWriter.storage = 'fs';
+					params = Object.assign({}, params, { path: params.keyPath }); // params.path is a Google Drive folder
+				}
+			}
+
 			switch (newWriter.storage) {
 				case 'fs':
 					newWriter.storageHandler = fs;
@@ -56,7 +72,7 @@ class FakeGatoStorage {
 				case 'googleDrive':
 					newWriter.path = params.path || 'fakegato';
 					newWriter.keyPath = params.keyPath || path.join(os.homedir(), '.homebridge');
-					newWriter.storageHandler = new googleDrive({
+					newWriter.storageHandler = new (loadGoogleDrive())({
 						keyPath: newWriter.keyPath, callback: function () {
 							this.addingWriter = false;
 							onReady(arguments);
@@ -75,6 +91,10 @@ class FakeGatoStorage {
 				this.addWriter(service, params);
 			}.bind(this), 100);
 		}
+	}
+	_logError() {
+		let logger = typeof (this.log.error) == 'function' ? this.log.error.bind(this.log) : console.error;
+		logger.apply(null, arguments);
 	}
 	getWriter(service) {
 		let findServ = function (element) {
