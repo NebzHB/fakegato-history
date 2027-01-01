@@ -36,7 +36,6 @@ test('complete entries are the same as before, byte for byte', async () => {
 	const raw = async (type, entry) => {
 		const h = create(type);
 		add(h, entry, entry);
-		h.setTime = false;
 		h.sendHistory(3);
 		const answer = await new Promise((resolve) => h.getCurrentS2R2((err, v) => resolve(v)));
 		return Buffer.from(answer, 'base64').toString('hex');
@@ -115,6 +114,19 @@ test('full memory : an old number starts from the oldest entry', async () => {
 		assert.deepStrictEqual(times, [...times].sort((a, b) => a - b));
 	}
 	assert.strictEqual((await read(h, 51))[0].number, 51);
+});
+
+test('restart : the first entry asked by Eve is not lost', async () => {
+	const options = { storage: 'fs', path: dir, saveMinutes: 0 };
+	const h = create('door', options, [new Service.ContactSensor('c')], 'Restart');
+	await until(() => h.isHistoryLoaded());
+	add(h, { status: 1 }, { status: 0 });
+	await until(() => fs.existsSync(file('Restart')) && fs.readFileSync(file('Restart'), 'utf8').includes('"lastEntry":3'));
+	const again = create('door', options, [new Service.ContactSensor('c')], 'Restart');
+	await until(() => again.isHistoryLoaded());
+	again.addEntry({ time: T0 + 1800, status: 1 });
+	assert.deepStrictEqual(await read(again, 4), [{ number: 4, time: 1800, 6: 1, left: 0 }]); // what Eve doesn't have yet
+	assert.ok((await read(again, 0))[0].reference); // a new Eve still gets the reference time first
 });
 
 for (const [name, content] of [['empty', ''], ['cut', '{"firstEntry":0,"lastE'], ['incomplete', '{}'], ['null', 'null'], ['wrong', '{"firstEntry":0,"lastEntry":"x","usedMemory":1,"refTime":1,"history":[]}']])
