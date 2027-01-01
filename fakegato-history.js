@@ -118,7 +118,7 @@ module.exports = function (pHomebridge) {
 		[TYPE_AQUA]: [{ entry: 'status' }, { entry: 'waterAmount' }]
 	};
 	// Values that are states, when they are averaged with others (custom type)
-	const STATES = ['status', 'contact', 'motion'];
+	const STATES = ['status', 'contact', 'motion', 'leak'];
 	// Fixed end of the entries of these types, always sent (bits of the mask, bytes)
 	const TAILS = {
 		[TYPE_WEATHER]: [0x00, ''],
@@ -413,6 +413,9 @@ module.exports = function (pHomebridge) {
 									break;
 								case Characteristic.MotionDetected.UUID: // Motion Detected
 									this.signatures.push({ signature: '1c01', length: 2, uuid: this.uuid.toShortFormUUID(characteristic.UUID), factor: 1, entry: "motion" });
+									break;
+								case Characteristic.LeakDetected.UUID: // Leak Detected (Eve Water Guard)
+									this.signatures.push({ signature: '2d01', length: 2, uuid: this.uuid.toShortFormUUID(characteristic.UUID), factor: 1, entry: "leak" });
 									break;
 								case Characteristic.TargetTemperature.UUID: // Target Temperature
 									this.signatures.push({ signature: '1102', length: 4, uuid: this.uuid.toShortFormUUID(characteristic.UUID), factor: 100, signed: true, entry: "setTemp" });

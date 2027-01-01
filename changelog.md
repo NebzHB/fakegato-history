@@ -6,6 +6,7 @@
 - Missing values are not sent as 0 anymore
 - The 10 minutes average takes into account how long each value lasted
 - Custom type: states are repeated, all the measures are averaged, ppm has its own signature
+- Custom type: added leak sensors
 - Thermo: entries go through the internal timer
 - Once the memory has rolled, a request for an old entry starts from the oldest one
 - The first entry requested after a restart is not lost anymore
