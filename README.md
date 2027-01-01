@@ -179,6 +179,8 @@ this.loggingService = new FakeGatoHistoryService(accessoryType, Accessory, {
 ```
 
 #### Google Drive
+The `googleapis` package is heavy and only needed for Google Drive, so it is not installed with fakegato-history anymore. If you use Google Drive, add it to your plugin (`npm install googleapis`). Without it, a message is logged and the history is saved on the local disk, in the `keyPath` folder.
+
 In order to enable persistence on Google Drive, when instantiating the FakeGatoHistoryService, the third argument become an object with these attributes:
 ```
 this.loggingService = new FakeGatoHistoryService(accessoryType, Accessory, {
@@ -191,7 +193,7 @@ this.loggingService = new FakeGatoHistoryService(accessoryType, Accessory, {
 For the setup of Google Drive, please follow the Google Drive Quickstart for Node.js instructions from https://developers.google.com/drive/api/quickstart/nodejs, except for these changes:
 * In Step 7 of "Authorize credentials for a desktop application" rename the downloaded file to "client_secret.json" and put it in fakegato-history directory.
 * Skip "Setup the sample"
-* Run the quickstartGoogleDrive.js included with this module. You need to run the command from fakegato-history directory. After authoeizing the app onto Google website a file "drive-nodejs-quickstart.json" is created in the same directory
+* Run the quickstartGoogleDrive.js included with this module (it needs `npm install googleapis @google-cloud/local-auth`). You need to run the command from fakegato-history directory. After authoeizing the app onto Google website a file "drive-nodejs-quickstart.json" is created in the same directory
 * Copy files "client_secret.json" and "drive-nodejs-quickstart.json in your keyPath
 
 ##### Additional notes for Google Drive
