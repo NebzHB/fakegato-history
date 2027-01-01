@@ -629,6 +629,12 @@ module.exports = function (pHomebridge) {
 					else
 						this._addEntry({ time: entry.time, power: entry.power });
 					break;
+				case TYPE_THERMO:
+					if (!this.disableTimer)
+						homebridge.globalFakeGatoTimer.addData({ entry: entry, service: this });
+					else
+						this._addEntry(entry);
+					break;
 				case TYPE_CUSTOM:
 					if (!this.disableTimer)
 					    if ('power' in entry || 'temp' in entry || 'lux' in entry) { // Only put power, temperature or lux thru averager

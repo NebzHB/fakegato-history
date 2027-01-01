@@ -66,3 +66,8 @@ test('custom : a state is not averaged', (t) => {
 		[new Service.TemperatureSensor('t'), new Service.Outlet('o')]);
 	assert.deepStrictEqual(entries.map((e) => [e.temp, e.status]), [[21.2, 1]]);
 });
+
+test('thermo : goes through the timer, and is repeated', (t) => {
+	const entries = play(t, 'thermo', [[0, { currentTemp: 20 }], [0, { setTemp: 21 }], [5, { currentTemp: 22 }], [10], [20]], {}, [new Service.Thermostat('t')]);
+	assert.deepStrictEqual(entries.map((e) => [e.currentTemp, e.setTemp]), [[21, 21], [22, 21]]);
+});
