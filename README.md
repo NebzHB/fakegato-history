@@ -110,7 +110,7 @@ Depending on your accessory type:
 
   This is a sample power / switch device, and in the sample I'm sending the current power usage then updating the on/off status of the device.  For best results send power and on/off status separately.  Power on a regular interval and on/off when the device status changes.
 
-	Temperature, Humidity, Pressure, Power and lux entries are averaged over the history interval.  Contact, Status, Motion, setTemp and valvePosition are directly added to history records.
+	Contact, Status and Motion are states: they are directly added to history records, and repeated every 10 minutes.  The other values are averaged over the history interval.
 
   valid entry | Characteristic
   --- | ---
@@ -118,14 +118,14 @@ Depending on your accessory type:
   humidity | humidity in percentage ( value averaged over 10 minutes )
   pressure | pressure ( value averaged over 10 minutes )
   power | Current usage in watts ( value averaged over 10 minutes )
-  ppm | Parts per million
+  ppm | Parts per million ( value averaged over 10 minutes )
   contact | contact sensor state ( 0 / 1 )
   status | switch status ( 0 / 1 )
   motion | motion sensor state ( 0 / 1 )
-  voc | µg/m3
-  setTemp | Temperature in celcius
-  valvePosition | valvePosition in percentage
-  lux | light level in lux
+  voc | µg/m3 ( value averaged over 10 minutes )
+  setTemp | Temperature in celcius ( value averaged over 10 minutes )
+  valvePosition | valvePosition in percentage ( value averaged over 10 minutes )
+  lux | light level in lux ( value averaged over 10 minutes )
 
 For Energy and Door accessories it is also worth to add the custom characteristic E863F112 for resetting, respectively, the Total Consumption accumulated value or the Aperture Counter (not the history). See Wiki. The value of this characteristic is changed whenever the reset button is tapped on Eve, so it can be used to reset the locally stored value. The value seems to be the number of seconds from 1.1.2001. I left this characteristics out of fakegato-history because it is not part of the common  history service.
 
