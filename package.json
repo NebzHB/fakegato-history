@@ -3,16 +3,22 @@
   "version": "0.6.7",
   "description": "Module emulating Elgato Eve history for homebridge plugins",
   "main": "fakegato-history.js",
+  "scripts": {
+    "test": "node --test"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/simont77/fakegato-history.git"
   },
   "engines": {
-    "node": ">=4.3.2",
+    "node": ">=18",
     "homebridge": ">=0.4.0"
   },
   "dependencies": {
     "debug": "^2.2.0"
+  },
+  "devDependencies": {
+    "@homebridge/hap-nodejs": "^2.3.1"
   },
   "peerDependencies": {
     "googleapis": ">39.1.0"

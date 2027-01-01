@@ -45,6 +45,8 @@ By default, if you don't addEntry during the 10 minutes timer, to avoid gaps (an
 	this.loggingService = new FakeGatoHistoryService(accessoryType, Accessory, {size:length,disableRepeatLastData:true});
 ```
 
+Values that are missing from an entry are not sent to Eve (they are not replaced by 0), and an entry without any value for the accessory type is ignored. Values are kept within the limits of the Eve protocol: power from 0 to 6553.5 W, light level up to 65535 lux.
+
 Depending on your accessory type:
 
 * Add entries to history of accessory emulating **Eve Weather** (TempSensor Service) using something like this:
@@ -160,7 +162,7 @@ element.fakegatoService = new this.FakeGatoHistoryService(element.type, accessor
 
 ### History Persistence
 
-It is possible to persist data to disk or to Google Drive to avoid loosing part of the history not yet downloaded by Eve on restart or system crash. Data is saved every 10min for "weather" and "room", on every event and every 10 minutes for "door" and "motion", on every event for other types.
+It is possible to persist data to disk or to Google Drive to avoid loosing part of the history not yet downloaded by Eve on restart or system crash. On the local filesystem the saves are grouped, because the whole file is written each time: at most one every 60 minutes per accessory (see `saveMinutes`), plus one when Homebridge stops. Only a power cut or a killed process can lose the entries added since the last save. On Google Drive, data is saved every 10min for "weather" and "room", on every event and every 10 minutes for "door" and "motion", on every event for other types.
 
 Data will be saved, either on local filesystem or on google drive, in JSON files, one for each persisted accessory, with filename in the form *hostname_accessoryDisplayName_persist.json*. In order to reset the persisted data, simply delete these files.
 
@@ -174,6 +176,7 @@ In order to enable persistence on local disk, when instantiating the FakeGatoHis
 this.loggingService = new FakeGatoHistoryService(accessoryType, Accessory, {
 	size:length, 				// optional - if you still need to specify the length
 	storage:'fs',
+	saveMinutes:60, 			// optional - minimum time between two saves of the same accessory, 0 to save at each entry
 	path:'/place/to/store/my/persistence/'  // if empty it will be used the -U homebridge option if present, or .homebridge in the user's home folder
 });
 ```
