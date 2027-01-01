@@ -110,7 +110,7 @@ Depending on your accessory type:
 
   This is a sample power / switch device, and in the sample I'm sending the current power usage then updating the on/off status of the device.  For best results send power and on/off status separately.  Power on a regular interval and on/off when the device status changes.
 
-	Contact, Status and Motion are states: they are directly added to history records, and repeated every 10 minutes.  The other values are averaged over the history interval.
+	Contact, Status, Motion and Leak are states: they are directly added to history records, and repeated every 10 minutes.  The other values are averaged over the history interval.
 
   valid entry | Characteristic
   --- | ---
@@ -122,6 +122,7 @@ Depending on your accessory type:
   contact | contact sensor state ( 0 / 1 )
   status | switch status ( 0 / 1 )
   motion | motion sensor state ( 0 / 1 )
+  leak | leak sensor state ( 0 / 1 )
   voc | µg/m3 ( value averaged over 10 minutes )
   setTemp | Temperature in celcius ( value averaged over 10 minutes )
   valvePosition | valvePosition in percentage ( value averaged over 10 minutes )

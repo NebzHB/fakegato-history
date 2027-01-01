@@ -104,6 +104,18 @@ test('custom : ppm has its own tag, a value is announced once', async () => {
 	assert.deepStrictEqual(values(await read(two), '1'), [2000, undefined, 2100]);
 });
 
+test('custom : leak sensor, alone or with a temperature', async () => {
+	const alone = create('custom', {}, [new Service.LeakSensor('l')]);
+	add(alone, { leak: 0 }, { leak: 1 }, { leak: 0 });
+	assert.strictEqual(signature(alone), '2d01');
+	assert.deepStrictEqual(values(await read(alone), '2d'), [0, 1, 0]);
+
+	const both = create('custom', {}, [new Service.LeakSensor('l'), new Service.TemperatureSensor('t')]);
+	add(both, { leak: 1 }, { temp: 20, leak: 1 });
+	assert.strictEqual(signature(both), '01022d01');
+	assert.deepStrictEqual((await read(both)).pop(), { number: 3, time: 600, 1: 2000, '2d': 1, left: 0 });
+});
+
 test('full memory : an old number starts from the oldest entry', async () => {
 	const h = create('door', { size: 20 }, [new Service.ContactSensor('c')]);
 	for (let i = 1; i <= 50; i++) h.addEntry({ time: T0 + i * 100, status: i % 2 });
