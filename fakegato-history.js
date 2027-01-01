@@ -636,13 +636,21 @@ module.exports = function (pHomebridge) {
 						this._addEntry(entry);
 					break;
 				case TYPE_CUSTOM:
-					if (!this.disableTimer)
-					    if ('power' in entry || 'temp' in entry || 'lux' in entry) { // Only put power, temperature or lux thru averager
-							homebridge.globalFakeGatoTimer.addData({ entry: entry, service: this });
-						} else {
-							this._addEntry(entry);
+					if (!this.disableTimer) {
+						// the states are added at once then repeated by the timer, the other values are averaged
+						const states = { time: entry.time }, measures = { time: entry.time };
+						for (const key of Object.keys(entry)) {
+							if (key != 'time') (STATES.includes(key) ? states : measures)[key] = entry[key];
 						}
-					else
+						if (Object.keys(states).length > 1) {
+							this.lastValues = Object.assign(this.lastValues || {}, states);
+							delete this.lastValues.time;
+							this._addEntry(states);
+							if (!homebridge.globalFakeGatoTimer.running) homebridge.globalFakeGatoTimer.start();
+						}
+						if (Object.keys(measures).length > 1)
+							homebridge.globalFakeGatoTimer.addData({ entry: measures, service: this });
+					} else
 						this._addEntry(entry);
 					break;
 				default:

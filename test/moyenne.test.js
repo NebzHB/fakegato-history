@@ -61,10 +61,20 @@ test('clock changes : no absurd value', (t) => {
 		assert.ok(entry.power >= 100 && entry.power <= 300, String(entry.power));
 });
 
-test('custom : a state is not averaged', (t) => {
-	const entries = play(t, 'custom', [[0, { temp: 20, status: 1 }], [4, { temp: 22, status: 0 }], [8, { temp: 22, status: 1 }], [10]], {},
-		[new Service.TemperatureSensor('t'), new Service.Outlet('o')]);
-	assert.deepStrictEqual(entries.map((e) => [e.temp, e.status]), [[21.2, 1]]);
+test('custom : a state is added at once and repeated, the measures are averaged', (t) => {
+	const entries = play(t, 'custom', [[0, { temp: 20, motion: 1 }], [4, { temp: 22, motion: 0 }], [8, { motion: 1 }], [10], [12, { humidity: 50 }], [20]], {},
+		[new Service.TemperatureSensor('t'), new Service.HumiditySensor('h'), new Service.MotionSensor('m')]);
+	assert.deepStrictEqual(entries.map((e) => [e.motion, e.temp, e.humidity]), [
+		[1, undefined, undefined], [0, undefined, undefined], [1, undefined, undefined], [1, 21.2, undefined], [1, 22, 50]
+	]);
+});
+
+test('custom : states alone are repeated, unless disabled', (t) => {
+	const services = () => [new Service.ContactSensor('c'), new Service.MotionSensor('m')];
+	const steps = [[0, { contact: 1 }], [1, { motion: 0 }], [10], [20]];
+	assert.deepStrictEqual(play(t, 'custom', steps, {}, services()).map((e) => [e.contact, e.motion]), [[1, undefined], [undefined, 0], [1, 0], [1, 0]]);
+	t.mock.timers.reset();
+	assert.strictEqual(play(t, 'custom', steps, { disableRepeatLastData: true }, services()).length, 2);
 });
 
 test('thermo : goes through the timer, and is repeated', (t) => {
