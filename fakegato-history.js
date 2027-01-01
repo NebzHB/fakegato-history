@@ -262,7 +262,12 @@ module.exports = function (pHomebridge) {
 							//this.registerEvents();
 							// without a usable file, the history starts from zero : it must never stay blocked
 							if (err) this.log.debug('**Fakegato-history  Load error, starting a new history :', err);
-							else if (loaded) this.log.debug('**Fakegato-history  History Loaded from Persistant Storage');
+							else if (loaded) {
+								this.log.debug('**Fakegato-history  History Loaded from Persistant Storage');
+								// Eve can read it at once, without waiting for the first entry (up to 10 minutes with an average)
+								const last = this.history[this.lastEntry % this.memorySize];
+								if (last && toNumber(last.time) !== undefined && this.refTime) this._announce(last);
+							}
 							this.loaded = true;
 							this.pendingEntries.splice(0).forEach((entry) => this._addEntry(entry));
 							if (this.saveRequested) this.save();
@@ -661,6 +666,38 @@ module.exports = function (pHomebridge) {
 			}
 		}
 
+		// Tells Eve what the history holds (number of entries, time of the last one)
+		_announce(entry) {
+			var val;
+			if (this.usedMemory < this.memorySize) {
+				val = Format(
+					'%s00000000%s%s%s%s%s000000000101',
+					numToHex(swap32(entry.time - this.refTime - EPOCH_OFFSET), 8),
+					numToHex(swap32(this.refTime), 8),
+					this.accessoryType116,
+					numToHex(swap16(this.usedMemory + 1), 4),
+					numToHex(swap16(this.memorySize), 4),
+					numToHex(swap32(this.firstEntry), 8));
+			} else {
+				val = Format(
+					'%s00000000%s%s%s%s%s000000000101',
+					numToHex(swap32(entry.time - this.refTime - EPOCH_OFFSET), 8),
+					numToHex(swap32(this.refTime), 8),
+					this.accessoryType116,
+					numToHex(swap16(this.usedMemory), 4),
+					numToHex(swap16(this.memorySize), 4),
+					numToHex(swap32(this.firstEntry + 1), 8));
+			}
+
+			if (this.service === undefined) { // Accessory API
+				this.getCharacteristic(S2R1Characteristic).setValue(hexToBase64(val));
+			}
+			else { // Platform API
+				this.service.getCharacteristic(S2R1Characteristic).setValue(hexToBase64(val));
+			}
+			return val;
+		}
+
 		//in order to be consistent with Eve, entry address start from 1
 		_addEntry(entry) {
 			if (this.loaded) {
@@ -668,8 +705,6 @@ module.exports = function (pHomebridge) {
 					return val % this.memorySize;
 				}
 					.bind(this);
-
-				var val;
 
 				if (this.usedMemory < this.memorySize) {
 					this.usedMemory++;
@@ -702,32 +737,7 @@ module.exports = function (pHomebridge) {
 
 				this.history[entry2address(this.lastEntry)] = (entry);
 
-				if (this.usedMemory < this.memorySize) {
-					val = Format(
-						'%s00000000%s%s%s%s%s000000000101',
-						numToHex(swap32(entry.time - this.refTime - EPOCH_OFFSET), 8),
-						numToHex(swap32(this.refTime), 8),
-						this.accessoryType116,
-						numToHex(swap16(this.usedMemory + 1), 4),
-						numToHex(swap16(this.memorySize), 4),
-						numToHex(swap32(this.firstEntry), 8));
-				} else {
-					val = Format(
-						'%s00000000%s%s%s%s%s000000000101',
-						numToHex(swap32(entry.time - this.refTime - EPOCH_OFFSET), 8),
-						numToHex(swap32(this.refTime), 8),
-						this.accessoryType116,
-						numToHex(swap16(this.usedMemory), 4),
-						numToHex(swap16(this.memorySize), 4),
-						numToHex(swap32(this.firstEntry + 1), 8));
-				}
-
-				if (this.service === undefined) { // Accessory API
-					this.getCharacteristic(S2R1Characteristic).setValue(hexToBase64(val));
-				}
-				else { // Platform API
-					this.service.getCharacteristic(S2R1Characteristic).setValue(hexToBase64(val));
-				}
+				var val = this._announce(entry);
 
 				this.log.debug("**Fakegato-history  First entry %s: %s", this.accessoryName, this.firstEntry.toString(16));
 				this.log.debug("**Fakegato-history  Last entry %s: %s", this.accessoryName, this.lastEntry.toString(16));

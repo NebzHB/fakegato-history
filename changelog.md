@@ -10,6 +10,7 @@
 - Thermo: entries go through the internal timer
 - Once the memory has rolled, a request for an old entry starts from the oldest one
 - The first entry requested after a restart is not lost anymore
+- After a restart, the history can be read at once, without waiting for the next entry (up to 10 minutes)
 - Automatic tests
 
 ### v0.6.0

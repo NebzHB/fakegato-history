@@ -152,6 +152,27 @@ for (const [name, content] of [['empty', ''], ['cut', '{"firstEntry":0,"lastE'],
 		assert.strictEqual(JSON.parse(fs.readFileSync(file('Bad' + name))).history.length, 4);
 	});
 
+test('restart : the history is announced at once, without waiting for an entry', async () => {
+	for (const size of [100, 4]) { // not full, then full
+		const name = 'announced' + size;
+		const first = create('thermo', { storage: 'fs', path: dir, filename: name + '.json', size, saveMinutes: 0 });
+		await until(() => first.isHistoryLoaded());
+		for (let i = 0; i < 6; i++) first.addEntry({ time: T0 + i * 600, currentTemp: 20 + i, setTemp: 19, valvePosition: 50 });
+		const status = first.service.getCharacteristic('S2R1').value;
+		await until(() => fs.existsSync(path.join(dir, name + '.json')) && JSON.parse(fs.readFileSync(path.join(dir, name + '.json'))).lastEntry === first.lastEntry);
+		const second = create('thermo', { storage: 'fs', path: dir, filename: name + '.json', size, saveMinutes: 0 });
+		await until(() => second.isHistoryLoaded());
+		assert.equal(second.service.getCharacteristic('S2R1').value, status);
+		assert.deepEqual(await read(second), await read(first));
+	}
+});
+
+test('restart : nothing is announced for a new history', async () => {
+	const history = create('weather', { storage: 'fs', path: dir, filename: 'newone.json' });
+	await until(() => history.isHistoryLoaded());
+	assert.ok(!history.service.getCharacteristic('S2R1').value);
+});
+
 test('saves are grouped, and read again', async () => {
 	const h = create('door', { storage: 'fs', path: dir, saveMinutes: 0.005 }, [new Service.ContactSensor('c')], 'Grouped');
 	await until(() => h.isHistoryLoaded());
