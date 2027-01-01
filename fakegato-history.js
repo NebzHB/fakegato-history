@@ -71,61 +71,7 @@ module.exports = function (pHomebridge) {
 		precisionRound = function (number, precision) {
 			var factor = Math.pow(10, precision);
 			return Math.round(number * factor) / factor;
-		},
-		toNumber = function (val) { // undefined when there is no usable value
-			if (val === undefined || val === null || val === '') return undefined;
-			val = Number(val);
-			return Number.isFinite(val) ? val : undefined;
-		},
-		encode = function (val, factor, bytes, signed) { // little-endian hex, kept within what the field can hold (no overflow)
-			var bits = bytes * 8;
-			var min = signed ? -Math.pow(2, bits - 1) : 0;
-			var max = Math.pow(2, signed ? bits - 1 : bits) - 1;
-			val = Math.min(max, Math.max(min, Math.round(precisionRound((toNumber(val) || 0) * factor, 6))));
-			switch (bytes) {
-				case 1: return numToHex(val & 0xFF, 2);
-				case 2: return numToHex(swap16(val), 4);
-				default: return numToHex(swap32(val), 8);
-			}
 		};
-
-	// Values of each type, in the order of its signature. bit: position in the mask that tells Eve which values the entry holds
-	const FIELDS = {
-		[TYPE_WEATHER]: [
-			{ entry: 'temp', bit: 0x01, factor: 100, bytes: 2, signed: true },
-			{ entry: 'humidity', bit: 0x02, factor: 100, bytes: 2 },
-			{ entry: 'pressure', bit: 0x04, factor: 10, bytes: 2 }
-		],
-		[TYPE_ROOM]: [
-			{ entry: 'temp', bit: 0x01, factor: 100, bytes: 2, signed: true },
-			{ entry: 'humidity', bit: 0x02, factor: 100, bytes: 2 },
-			{ entry: 'ppm', bit: 0x04, factor: 1, bytes: 2 }
-		],
-		[TYPE_ROOM2]: [
-			{ entry: 'temp', bit: 0x01, factor: 100, bytes: 2, signed: true },
-			{ entry: 'humidity', bit: 0x02, factor: 100, bytes: 2 },
-			{ entry: 'voc', bit: 0x04, factor: 1, bytes: 2 }
-		],
-		[TYPE_THERMO]: [
-			{ entry: 'currentTemp', bit: 0x01, factor: 100, bytes: 2, signed: true },
-			{ entry: 'setTemp', bit: 0x02, factor: 100, bytes: 2, signed: true },
-			{ entry: 'valvePosition', bit: 0x04, factor: 1, bytes: 1 }
-		],
-		[TYPE_ENERGY]: [{ entry: 'power' }],
-		[TYPE_DOOR]: [{ entry: 'status' }],
-		[TYPE_MOTION]: [{ entry: 'status' }],
-		[TYPE_SWITCH]: [{ entry: 'status' }],
-		[TYPE_AQUA]: [{ entry: 'status' }, { entry: 'waterAmount' }]
-	};
-	// Values that are states, when they are averaged with others (custom type)
-	const STATES = ['status', 'contact', 'motion', 'leak'];
-	// Fixed end of the entries of these types, always sent (bits of the mask, bytes)
-	const TAILS = {
-		[TYPE_WEATHER]: [0x00, ''],
-		[TYPE_ROOM]: [0x08, '000000'],
-		[TYPE_ROOM2]: [0x78, '0054a80f01'],
-		[TYPE_THERMO]: [0x18, '0000']
-	};
 
 	class S2R1Characteristic extends Characteristic {
 		constructor() {
@@ -219,7 +165,6 @@ module.exports = function (pHomebridge) {
 				this.filename = optionalParams.filename;
 				this.disableTimer = optionalParams.disableTimer || false;
 				this.disableRepeatLastData = optionalParams.disableRepeatLastData || false;
-				this.saveMinutes = toNumber(optionalParams.saveMinutes);
 				this.log = optionalParams.log || thisAccessory.log || {};		// workaround for typescript blocking of changing of accessory object definition
 			} else {
 				this.size = 4032;
@@ -227,8 +172,6 @@ module.exports = function (pHomebridge) {
 				this.disableTimer = false;
 				this.log = thisAccessory.log || {};
 			}
-			if (this.saveMinutes === undefined) this.saveMinutes = 60;
-			this.pendingEntries = []; // received before the end of the loading
 
 			if (!this.log.debug) {
 				this.log.debug = function () { };
@@ -244,13 +187,12 @@ module.exports = function (pHomebridge) {
 
 			if (this.storage !== undefined) {
 				this.loaded = false;
-				// homebridge is shared between the plugins : another one may bring the original fakegato-history, whose storage is different
-				if (homebridge.globalFakeGatoSafeStorage === undefined) {
-					homebridge.globalFakeGatoSafeStorage = new FakeGatoStorage({
+				if (homebridge.globalFakeGatoStorage === undefined) {
+					homebridge.globalFakeGatoStorage = new FakeGatoStorage({
 						log: this.log
 					});
 				}
-				homebridge.globalFakeGatoSafeStorage.addWriter(this, {
+				homebridge.globalFakeGatoStorage.addWriter(this, {
 					storage: this.storage,
 					path: this.path,
 					filename: this.filename,
@@ -260,12 +202,11 @@ module.exports = function (pHomebridge) {
 						this.load(function (err, loaded) {
 							//this.log.debug("**Fakegato-history  Loaded",loaded);
 							//this.registerEvents();
-							// without a usable file, the history starts from zero : it must never stay blocked
-							if (err) this.log.debug('**Fakegato-history  Load error, starting a new history :', err);
-							else if (loaded) this.log.debug('**Fakegato-history  History Loaded from Persistant Storage');
-							this.loaded = true;
-							this.pendingEntries.splice(0).forEach((entry) => this._addEntry(entry));
-							if (this.saveRequested) this.save();
+							if (err) this.log.debug('**Fakegato-history  Load error :', err);
+							else {
+								if (loaded) this.log.debug('**Fakegato-history  History Loaded from Persistant Storage');
+								this.loaded = true;
+							}
 						}.bind(this));
 					}.bind(this)
 				});
@@ -388,7 +329,7 @@ module.exports = function (pHomebridge) {
 							// console.log('**Fakegato-history characteristics', characteristic.displayName, characteristic.UUID);
 							switch(this.uuid.toLongFormUUID(characteristic.UUID)) {
 								case Characteristic.CurrentTemperature.UUID: // Temperature
-									this.signatures.push({ signature: '0102', length: 4, uuid: this.uuid.toShortFormUUID(characteristic.UUID), factor: 100, signed: true, entry: "temp" });
+									this.signatures.push({ signature: '0102', length: 4, uuid: this.uuid.toShortFormUUID(characteristic.UUID), factor: 100, entry: "temp" });
 									break;
 								case Characteristic.VOCDensity.UUID: // VOC Density
 									this.signatures.push({ signature: '2202', length: 4, uuid: this.uuid.toShortFormUUID(characteristic.UUID), factor: 1, entry: "voc" });
@@ -400,7 +341,7 @@ module.exports = function (pHomebridge) {
 									this.signatures.push({ signature: '0302', length: 4, uuid: this.uuid.toShortFormUUID(characteristic.UUID), factor: 10, entry: "pressure" });
 									break;
 								case 'E863F10B-079E-48FF-8F27-9C2605A29F52': // PPM
-									this.signatures.push({ signature: '0402', length: 4, uuid: this.uuid.toShortFormUUID(characteristic.UUID), factor: 1, entry: "ppm" });
+									this.signatures.push({ signature: '0702', length: 4, uuid: this.uuid.toShortFormUUID(characteristic.UUID), factor: 10, entry: "ppm" });
 									break;
 								case Characteristic.ContactSensorState.UUID: // Contact Sensor State
 									this.signatures.push({ signature: '0601', length: 2, uuid: this.uuid.toShortFormUUID(characteristic.UUID), factor: 1, entry: "contact" });
@@ -414,11 +355,8 @@ module.exports = function (pHomebridge) {
 								case Characteristic.MotionDetected.UUID: // Motion Detected
 									this.signatures.push({ signature: '1c01', length: 2, uuid: this.uuid.toShortFormUUID(characteristic.UUID), factor: 1, entry: "motion" });
 									break;
-								case Characteristic.LeakDetected.UUID: // Leak Detected (Eve Water Guard)
-									this.signatures.push({ signature: '2d01', length: 2, uuid: this.uuid.toShortFormUUID(characteristic.UUID), factor: 1, entry: "leak" });
-									break;
 								case Characteristic.TargetTemperature.UUID: // Target Temperature
-									this.signatures.push({ signature: '1102', length: 4, uuid: this.uuid.toShortFormUUID(characteristic.UUID), factor: 100, signed: true, entry: "setTemp" });
+									this.signatures.push({ signature: '1102', length: 4, uuid: this.uuid.toShortFormUUID(characteristic.UUID), factor: 100, entry: "setTemp" });
 									break;
 								case 'E863F12E-079E-48FF-8F27-9C2605A29F52': // Valve Position
 									this.signatures.push({ signature: '1001', length: 2, uuid: this.uuid.toShortFormUUID(characteristic.UUID), factor: 1, entry: "valvePosition" });
@@ -429,9 +367,7 @@ module.exports = function (pHomebridge) {
 								}
 							});
 						});
-						// a value is announced once (two temperature sensors...) and the mask has room for 7 values
-					this.signatures = this.signatures.filter((a, i, all) => all.findIndex((b) => b.entry === a.entry) === i).slice(0, 7);
-					this.accessoryType116 = (' 0' + this.signatures.length.toString() + ' ' + this.signatures.sort((a, b) => (a.signature > b.signature) ? 1 : -1).map(a => a.signature).join(' ') + ' ');
+						this.accessoryType116 = (' 0' + this.signatures.length.toString() + ' ' + this.signatures.sort((a, b) => (a.signature > b.signature) ? 1 : -1).map(a => a.signature).join(' ') + ' ');
 						if (!this.disableTimer) {
 							homebridge.globalFakeGatoTimer.subscribe(this, this.calculateAverage);
 						}
@@ -458,6 +394,7 @@ module.exports = function (pHomebridge) {
 			this.usedMemory = 0;
 			this.currentEntry = 1;
 			this.transfer = false;
+			this.setTime = true;
 			this.restarted = true;
 			this.refTime = 0;
 			this.memoryAddress = 0;
@@ -471,67 +408,54 @@ module.exports = function (pHomebridge) {
 			}
 		}
 
-		// Average of each value since the last call, weighted by how long the value lasted : a plugin may only send the changes,
-		// 2000 W during 9 minutes then 0 W during 1 minute is 1800 W, not 1000 W
 		calculateAverage(params) { // callback
 			var backLog = params.backLog || [];
+			var previousAvrg = params.previousAvrg || {};
 			var timer = params.timer;
 
 			var fakegato = this.service;
-			var now = new Date().valueOf() / 1000;
-			var start = fakegato.averageTime;
-			var lastValues = fakegato.lastValues || {};
-			var received = {};
-			var avrg = {};
+			var calc = {
+				sum: {},
+				num: {},
+				avrg: {}
+			};
 
-			backLog.forEach((entry) => {
-				var time = toNumber(entry.time);
-				for (const key of Object.keys(entry)) {
-					var value = key == 'time' ? undefined : toNumber(entry[key]);
-					if (value === undefined) continue;
-					if (!received[key]) received[key] = [];
-					received[key].push({ time: time === undefined ? now : time, value: value });
+			for (var h in backLog) {
+				if (backLog.hasOwnProperty(h)) { // only valid keys
+					for (let key in backLog[h]) { // each record
+						if (backLog[h].hasOwnProperty(key) && key != 'time') { // except time
+							if (!calc.sum[key])
+								calc.sum[key] = 0;
+							if (!calc.num[key])
+								calc.num[key] = 0;
+							calc.sum[key] += backLog[h][key];
+							calc.num[key]++;
+							calc.avrg[key] = precisionRound(calc.sum[key] / calc.num[key], 2);
+							if (key == 'voc') // VOC expects integers
+								calc.avrg[key] = Math.round(calc.avrg[key]);
+						}
+					}
 				}
-			});
+			}
+			calc.avrg.time = Math.round(new Date().valueOf() / 1000); // set the time of the avrg
 
-			// the value of the previous period lasts until the first one received, or is repeated if nothing was received
-			if (!fakegato.disableRepeatLastData) {
-				for (const key of Object.keys(lastValues)) {
-					received[key] = [{ time: start, value: lastValues[key] }].concat(received[key] || []);
+			if(!fakegato.disableRepeatLastData) {
+				for (let key in previousAvrg) { // each record of previous average
+					if (previousAvrg.hasOwnProperty(key) && key != 'time') { // except time
+						if (!backLog.length ||//calc.avrg[key] == 0 || // zero value
+							calc.avrg[key] === undefined) // no key (meaning no value received for this key yet)
+						{
+						calc.avrg[key] = previousAvrg[key];
+						}
+					}
 				}
 			}
 
-			for (const key of Object.keys(received)) {
-				var values = received[key];
-				var last = values[values.length - 1].value;
-				lastValues[key] = last;
-				if (STATES.includes(key)) { // a state has no average
-					avrg[key] = last;
-					continue;
-				}
-				var sum = 0, duration = 0, previous = -Infinity;
-				values.forEach((val, i) => {
-					// never backwards nor in the future, even if the clock changes
-					var from = Math.min(now, Math.max(previous, val.time));
-					var to = i + 1 < values.length ? Math.min(now, Math.max(from, values[i + 1].time)) : now;
-					previous = from;
-					sum += val.value * (to - from);
-					duration += to - from;
-				});
-				avrg[key] = precisionRound(duration > 0 ? sum / duration : last, 2);
-				if (key == 'voc') // VOC expects integers
-					avrg[key] = Math.round(avrg[key]);
-			}
-
-			fakegato.lastValues = lastValues;
-			fakegato.averageTime = now;
-			avrg.time = Math.round(now); // set the time of the avrg
-
-			if (Object.keys(avrg).length > 1) {
-				fakegato._addEntry(avrg);
+			if (Object.keys(calc.avrg).length > 1) {
+				fakegato._addEntry(calc.avrg);
 				timer.emptyData(fakegato);
 			}
-			return avrg;
+			return calc.avrg;
 		}
 
 		registerEvents() {
@@ -573,28 +497,15 @@ module.exports = function (pHomebridge) {
 		}
 
 		sendHistory(address) {
-			// once the memory has rolled, the older entries don't exist anymore : start from the oldest one
-			var oldest = this.usedMemory < this.memorySize ? 1 : this.firstEntry + 1;
-			this.currentEntry = Math.max(address, oldest);
+			if (address != 0) {
+				this.currentEntry = address;
+			} else {
+				this.currentEntry = 1;
+			}
 			this.transfer = true;
 		}
 
-		// Keeps the values this type of accessory can show. Returns undefined if there is none (a temperature sent to a motion sensor...)
-		_cleanEntry(entry) {
-			var fields = this.accessoryType === TYPE_CUSTOM ? this.signatures : FIELDS[this.accessoryType];
-			if (!fields || !entry) return entry;
-			var time = toNumber(entry.time);
-			var clean = { time: time === undefined ? Math.round(new Date().valueOf() / 1000) : time };
-			fields.forEach((field) => {
-				var val = toNumber(entry[field.entry]);
-				if (val !== undefined) clean[field.entry] = val;
-			});
-			return Object.keys(clean).length > 1 ? clean : undefined;
-		}
-
 		addEntry(entry) {
-			entry = this._cleanEntry(entry);
-			if (!entry) return;
 			switch (this.accessoryType) {
 				case TYPE_DOOR:
 				case TYPE_MOTION:
@@ -631,28 +542,14 @@ module.exports = function (pHomebridge) {
 					else
 						this._addEntry({ time: entry.time, power: entry.power });
 					break;
-				case TYPE_THERMO:
-					if (!this.disableTimer)
-						homebridge.globalFakeGatoTimer.addData({ entry: entry, service: this });
-					else
-						this._addEntry(entry);
-					break;
 				case TYPE_CUSTOM:
-					if (!this.disableTimer) {
-						// the states are added at once then repeated by the timer, the other values are averaged
-						const states = { time: entry.time }, measures = { time: entry.time };
-						for (const key of Object.keys(entry)) {
-							if (key != 'time') (STATES.includes(key) ? states : measures)[key] = entry[key];
+					if (!this.disableTimer)
+					    if ('power' in entry || 'temp' in entry || 'lux' in entry) { // Only put power, temperature or lux thru averager
+							homebridge.globalFakeGatoTimer.addData({ entry: entry, service: this });
+						} else {
+							this._addEntry(entry);
 						}
-						if (Object.keys(states).length > 1) {
-							this.lastValues = Object.assign(this.lastValues || {}, states);
-							delete this.lastValues.time;
-							this._addEntry(states);
-							if (!homebridge.globalFakeGatoTimer.running) homebridge.globalFakeGatoTimer.start();
-						}
-						if (Object.keys(measures).length > 1)
-							homebridge.globalFakeGatoTimer.addData({ entry: measures, service: this });
-					} else
+					else
 						this._addEntry(entry);
 					break;
 				default:
@@ -735,9 +632,10 @@ module.exports = function (pHomebridge) {
 				this.log.debug("**Fakegato-history  Val 116 %s: %s", this.accessoryName, val);
 
 				if (this.storage !== undefined) this.save();
-			} else { // added once loaded
-				this.pendingEntries.push(entry);
-				if (this.pendingEntries.length > this.memorySize) this.pendingEntries.shift();
+			} else {
+				setTimeout(function () { // retry in 100ms
+					this._addEntry(entry);
+				}.bind(this), 100);
 			}
 		}
 		getInitialTime() {
@@ -756,79 +654,67 @@ module.exports = function (pHomebridge) {
 			return this.loaded;
 		}
 
-		// Asks for a save. On the local disk the saves are grouped (the whole file is written each time) : at most one every saveMinutes,
-		// and the storage writes what is waiting when the process stops
 		save() {
-			if (!this.loaded) {
-				this.saveRequested = true;
-				return;
+			if (this.loaded) {
+
+				let data = {
+					firstEntry: this.firstEntry,
+					lastEntry: this.lastEntry,
+					usedMemory: this.usedMemory,
+					refTime: this.refTime,
+					initialTime: this.initialTime,
+					history: this.history,
+					extra: this.extra
+				};
+
+
+				homebridge.globalFakeGatoStorage.write({
+					service: this,
+					data: typeof (data) === "object" ? JSON.stringify(data) : data
+				});
+
+			} else {
+				setTimeout(function () { // retry in 100ms
+					this.save();
+				}.bind(this), 100);
 			}
-			this.saveRequested = false;
-			homebridge.globalFakeGatoSafeStorage.scheduleWrite(this, this.saveMinutes);
-		}
-		_serialize() {
-			return JSON.stringify({
-				firstEntry: this.firstEntry,
-				lastEntry: this.lastEntry,
-				usedMemory: this.usedMemory,
-				refTime: this.refTime,
-				initialTime: this.initialTime,
-				history: this.history,
-				extra: this.extra
-			});
 		}
 		load(cb) {
 			this.log.debug("**Fakegato-history  Loading...");
-			homebridge.globalFakeGatoSafeStorage.read({
+			homebridge.globalFakeGatoStorage.read({
 				service: this,
 				callback: function (err, data) {
-					if (err) { // file don't exists
-						cb(null, false);
-						return;
-					}
-					try {
-						this.log.debug("**Fakegato-history  read data from", this.accessoryName, ":", data);
-						let jsonFile = typeof (data) === "object" ? data : JSON.parse(data);
-						if (!jsonFile || !Array.isArray(jsonFile.history) ||
-							['firstEntry', 'lastEntry', 'usedMemory', 'refTime'].some((key) => !Number.isFinite(jsonFile[key])))
-							throw new Error('incomplete data');
+					if (!err) {
+						if (data) {
+							try {
+								this.log.debug("**Fakegato-history  read data from", this.accessoryName, ":", data);
+								let jsonFile = typeof (data) === "object" ? data : JSON.parse(data);
 
-						this.firstEntry = jsonFile.firstEntry;
-						this.lastEntry = jsonFile.lastEntry;
-						this.usedMemory = jsonFile.usedMemory;
-						this.refTime = jsonFile.refTime;
-						this.initialTime = jsonFile.initialTime;
-						this.history = jsonFile.history;
-						this.extra = jsonFile.extra;
-					} catch (e) {
-						this.log.debug("**Fakegato-history  ERROR fetching persisting data restart from zero - invalid JSON**", e);
-						cb(e, false);
-						return;
+								this.firstEntry = jsonFile.firstEntry;
+								this.lastEntry = jsonFile.lastEntry;
+								this.usedMemory = jsonFile.usedMemory;
+								this.refTime = jsonFile.refTime;
+								this.initialTime = jsonFile.initialTime;
+								this.history = jsonFile.history;
+								this.extra = jsonFile.extra;
+							} catch (e) {
+								this.log.debug("**Fakegato-history  ERROR fetching persisting data restart from zero - invalid JSON**", e);
+								cb(e, false);
+							}
+							cb(null, true);
+						}
+					} else {
+						// file don't exists
+						cb(null, false);
 					}
-					cb(null, true);
 				}.bind(this)
 			});
 		}
 		cleanPersist() {
 			this.log.debug("**Fakegato-history  Cleaning...");
-			homebridge.globalFakeGatoSafeStorage.remove({
+			homebridge.globalFakeGatoStorage.remove({
 				service: this
 			});
-		}
-
-		// Entry with only the values received : a missing one is left out of the mask, it isn't a 0
-		_encodeEntry(entry) {
-			var mask = TAILS[this.accessoryType][0];
-			var values = '';
-			FIELDS[this.accessoryType].forEach((field) => {
-				if (toNumber(entry[field.entry]) === undefined) return;
-				mask |= field.bit;
-				values += encode(entry[field.entry], field.factor, field.bytes, field.signed);
-			});
-			var data = numToHex(swap32(this.currentEntry), 8) +
-				numToHex(swap32(entry.time - this.refTime - EPOCH_OFFSET), 8) +
-				numToHex(mask, 2) + values + TAILS[this.accessoryType][1];
-			return ',' + numToHex(data.length / 2 + 1, 2) + data;
 		}
 
 		getCurrentS2R2(callback) {
@@ -839,22 +725,26 @@ module.exports = function (pHomebridge) {
 			if ((this.currentEntry <= this.lastEntry) && (this.transfer == true)) {
 				this.memoryAddress = entry2address(this.currentEntry);
 				for (var i = 0; i < 11; i++) {
-					// an entry without any value (added by an older version) only repeats the reference time, instead of showing a false 0
-					if (!this._cleanEntry(this.history[this.memoryAddress]) || (this.history[this.memoryAddress].setRefTime == 1) ||
+					if ((this.history[this.memoryAddress].setRefTime == 1) || (this.setTime == true) ||
 						(this.currentEntry == this.firstEntry + 1)) {
 						this.dataStream += Format(
 							",15%s 0100 0000 81%s0000 0000 00 0000",
 							numToHex(swap32(this.currentEntry), 8),
 							numToHex(swap32(this.refTime), 8));
+						this.setTime = false;
 					}
 					else {
 						this.log.debug("**Fakegato-history  %s Entry: %s, Address: %s", this.accessoryName, this.currentEntry, this.memoryAddress);
 						switch (this.accessoryType) {
 							case TYPE_WEATHER:
-							case TYPE_ROOM:
-							case TYPE_ROOM2:
-							case TYPE_THERMO:
-								this.dataStream += this._encodeEntry(this.history[this.memoryAddress]);
+								this.dataStream += Format(
+									",10 %s%s-%s:%s %s %s",
+									numToHex(swap32(this.currentEntry), 8),
+									numToHex(swap32(this.history[this.memoryAddress].time - this.refTime - EPOCH_OFFSET), 8),
+									this.accessoryType117,
+									numToHex(swap16(this.history[this.memoryAddress].temp * 100), 4),
+									numToHex(swap16(this.history[this.memoryAddress].humidity * 100), 4),
+									numToHex(swap16(this.history[this.memoryAddress].pressure * 10), 4));
 								break;
 							case TYPE_ENERGY:
 								this.dataStream += Format(
@@ -862,7 +752,27 @@ module.exports = function (pHomebridge) {
 									numToHex(swap32(this.currentEntry), 8),
 									numToHex(swap32(this.history[this.memoryAddress].time - this.refTime - EPOCH_OFFSET), 8),
 									this.accessoryType117,
-									encode(this.history[this.memoryAddress].power, 10, 2));
+									numToHex(swap16(this.history[this.memoryAddress].power * 10), 4));
+								break;
+							case TYPE_ROOM:
+								this.dataStream += Format(
+									",13 %s%s%s%s%s%s0000 00",
+									numToHex(swap32(this.currentEntry), 8),
+									numToHex(swap32(this.history[this.memoryAddress].time - this.refTime - EPOCH_OFFSET), 8),
+									this.accessoryType117,
+									numToHex(swap16(this.history[this.memoryAddress].temp * 100), 4),
+									numToHex(swap16(this.history[this.memoryAddress].humidity * 100), 4),
+									numToHex(swap16(this.history[this.memoryAddress].ppm), 4));
+								break;
+							case TYPE_ROOM2:
+								this.dataStream += Format(
+									",15 %s%s%s%s%s%s0054 a80f01",
+									numToHex(swap32(this.currentEntry), 8),
+									numToHex(swap32(this.history[this.memoryAddress].time - this.refTime - EPOCH_OFFSET), 8),
+									this.accessoryType117,
+									numToHex(swap16(this.history[this.memoryAddress].temp * 100), 4),
+									numToHex(swap16(this.history[this.memoryAddress].humidity * 100), 4),
+									numToHex(swap16(this.history[this.memoryAddress].voc), 4));
 								break;
 							case TYPE_DOOR:
 							case TYPE_MOTION:
@@ -872,7 +782,7 @@ module.exports = function (pHomebridge) {
 									numToHex(swap32(this.currentEntry), 8),
 									numToHex(swap32(this.history[this.memoryAddress].time - this.refTime - EPOCH_OFFSET), 8),
 									this.accessoryType117,
-									encode(this.history[this.memoryAddress].status, 1, 1));
+									numToHex(this.history[this.memoryAddress].status, 2));
 								break;
 							case TYPE_AQUA:
 								if (this.history[this.memoryAddress].status == true)
@@ -881,15 +791,25 @@ module.exports = function (pHomebridge) {
 										numToHex(swap32(this.currentEntry), 8),
 										numToHex(swap32(this.history[this.memoryAddress].time - this.refTime - EPOCH_OFFSET), 8),
 										this.accessoryType117,
-										encode(this.history[this.memoryAddress].status, 1, 1));
+										numToHex(this.history[this.memoryAddress].status, 2));
 								else
 									this.dataStream += Format(
 										",15 %s%s%s%s%s 00000000 300c",
 										numToHex(swap32(this.currentEntry), 8),
 										numToHex(swap32(this.history[this.memoryAddress].time - this.refTime - EPOCH_OFFSET), 8),
 										this.accessoryType117bis,
-										encode(this.history[this.memoryAddress].status, 1, 1),
-										encode(this.history[this.memoryAddress].waterAmount, 1, 4));
+										numToHex(this.history[this.memoryAddress].status, 2),
+										numToHex(swap32(this.history[this.memoryAddress].waterAmount), 8));
+								break;
+							case TYPE_THERMO:
+								this.dataStream += Format(
+									",11 %s%s%s%s%s%s 0000",
+									numToHex(swap32(this.currentEntry), 8),
+									numToHex(swap32(this.history[this.memoryAddress].time - this.refTime - EPOCH_OFFSET), 8),
+									this.accessoryType117,
+									numToHex(swap16(this.history[this.memoryAddress].currentTemp * 100), 4),
+									numToHex(swap16(this.history[this.memoryAddress].setTemp * 100), 4),
+									numToHex(this.history[this.memoryAddress].valvePosition, 2));
 								break;
 							case TYPE_CUSTOM:
 								var result = [];
@@ -903,8 +823,19 @@ module.exports = function (pHomebridge) {
 											break;
 										default:
 											for (var x = 0, iLen = this.signatures.length; x < iLen; x++) {
-												if (this.signatures[x].entry === key && toNumber(value) !== undefined) {
-													result[x] = encode(value, this.signatures[x].factor, this.signatures[x].length / 2, this.signatures[x].signed);
+												if (this.signatures[x].entry === key) {
+													// console.log('**Fakegato-history  key', key, this.signatures[x].uuid, value, this.signatures[x].factor);
+													switch(this.signatures[x].length) {
+														case 8:
+															result[x] = Format('%s', numToHex(swap32(value * this.signatures[x].factor), this.signatures[x].length));
+															break;
+														case 4:
+															result[x] = Format('%s', numToHex(swap16(value * this.signatures[x].factor), this.signatures[x].length));
+															break;
+														case 2:
+															result[x] = Format('%s', numToHex(value * this.signatures[x].factor, this.signatures[x].length));
+															break;
+												}
 													bitmask += Math.pow(2, x);
 												}
 											}
