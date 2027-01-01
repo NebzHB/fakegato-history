@@ -455,7 +455,6 @@ module.exports = function (pHomebridge) {
 			this.usedMemory = 0;
 			this.currentEntry = 1;
 			this.transfer = false;
-			this.setTime = true;
 			this.restarted = true;
 			this.refTime = 0;
 			this.memoryAddress = 0;
@@ -838,13 +837,12 @@ module.exports = function (pHomebridge) {
 				this.memoryAddress = entry2address(this.currentEntry);
 				for (var i = 0; i < 11; i++) {
 					// an entry without any value (added by an older version) only repeats the reference time, instead of showing a false 0
-					if (!this._cleanEntry(this.history[this.memoryAddress]) || (this.history[this.memoryAddress].setRefTime == 1) || (this.setTime == true) ||
+					if (!this._cleanEntry(this.history[this.memoryAddress]) || (this.history[this.memoryAddress].setRefTime == 1) ||
 						(this.currentEntry == this.firstEntry + 1)) {
 						this.dataStream += Format(
 							",15%s 0100 0000 81%s0000 0000 00 0000",
 							numToHex(swap32(this.currentEntry), 8),
 							numToHex(swap32(this.refTime), 8));
-						this.setTime = false;
 					}
 					else {
 						this.log.debug("**Fakegato-history  %s Entry: %s, Address: %s", this.accessoryName, this.currentEntry, this.memoryAddress);
