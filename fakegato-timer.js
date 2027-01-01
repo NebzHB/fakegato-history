@@ -48,6 +48,7 @@ class FakeGatoTimer {
 	}
 	unsubscribe(service) {
 		let index = this._getSubscriberIndex(service);
+		if (index === -1) return;
 		this.subscribedServices.splice(index, 1);
 		if (this.subscribedServices.length === 0 && this.running)
 			this.stop();
