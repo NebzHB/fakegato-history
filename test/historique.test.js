@@ -81,9 +81,10 @@ test('false entries left by an older version are not shown as 0', async () => {
 
 test('average : texts are numbers, empty values are ignored', () => {
 	const h = create('weather', { disableTimer: false });
-	h.addEntry({ temp: '21.5' });
-	h.addEntry({ temp: '21.7', humidity: '' });
-	h.addEntry({ temp: null });
+	const now = Math.round(Date.now() / 1000);
+	h.addEntry({ time: now - 600, temp: '21.5' });
+	h.addEntry({ time: now - 300, temp: '21.7', humidity: '' });
+	h.addEntry({ time: now - 100, temp: null });
 	api.globalFakeGatoTimer.executeCallbacks();
 	api.globalFakeGatoTimer.stop();
 	assert.strictEqual(h.history[2].temp, 21.6);

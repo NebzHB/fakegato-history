@@ -117,6 +117,8 @@ module.exports = function (pHomebridge) {
 		[TYPE_SWITCH]: [{ entry: 'status' }],
 		[TYPE_AQUA]: [{ entry: 'status' }, { entry: 'waterAmount' }]
 	};
+	// Values that are states, when they are averaged with others (custom type)
+	const STATES = ['status', 'contact', 'motion'];
 	// Fixed end of the entries of these types, always sent (bits of the mask, bytes)
 	const TAILS = {
 		[TYPE_WEATHER]: [0x00, ''],
@@ -467,54 +469,67 @@ module.exports = function (pHomebridge) {
 			}
 		}
 
+		// Average of each value since the last call, weighted by how long the value lasted : a plugin may only send the changes,
+		// 2000 W during 9 minutes then 0 W during 1 minute is 1800 W, not 1000 W
 		calculateAverage(params) { // callback
 			var backLog = params.backLog || [];
-			var previousAvrg = params.previousAvrg || {};
 			var timer = params.timer;
 
 			var fakegato = this.service;
-			var calc = {
-				sum: {},
-				num: {},
-				avrg: {}
-			};
+			var now = new Date().valueOf() / 1000;
+			var start = fakegato.averageTime;
+			var lastValues = fakegato.lastValues || {};
+			var received = {};
+			var avrg = {};
 
-			for (var h in backLog) {
-				if (backLog.hasOwnProperty(h)) { // only valid keys
-					for (let key in backLog[h]) { // each record
-						if (backLog[h].hasOwnProperty(key) && key != 'time' && toNumber(backLog[h][key]) !== undefined) { // except time
-							if (!calc.sum[key])
-								calc.sum[key] = 0;
-							if (!calc.num[key])
-								calc.num[key] = 0;
-							calc.sum[key] += toNumber(backLog[h][key]);
-							calc.num[key]++;
-							calc.avrg[key] = precisionRound(calc.sum[key] / calc.num[key], 2);
-							if (key == 'voc') // VOC expects integers
-								calc.avrg[key] = Math.round(calc.avrg[key]);
-						}
-					}
+			backLog.forEach((entry) => {
+				var time = toNumber(entry.time);
+				for (const key of Object.keys(entry)) {
+					var value = key == 'time' ? undefined : toNumber(entry[key]);
+					if (value === undefined) continue;
+					if (!received[key]) received[key] = [];
+					received[key].push({ time: time === undefined ? now : time, value: value });
 				}
-			}
-			calc.avrg.time = Math.round(new Date().valueOf() / 1000); // set the time of the avrg
+			});
 
-			if(!fakegato.disableRepeatLastData) {
-				for (let key in previousAvrg) { // each record of previous average
-					if (previousAvrg.hasOwnProperty(key) && key != 'time') { // except time
-						if (!backLog.length ||//calc.avrg[key] == 0 || // zero value
-							calc.avrg[key] === undefined) // no key (meaning no value received for this key yet)
-						{
-						calc.avrg[key] = previousAvrg[key];
-						}
-					}
+			// the value of the previous period lasts until the first one received, or is repeated if nothing was received
+			if (!fakegato.disableRepeatLastData) {
+				for (const key of Object.keys(lastValues)) {
+					received[key] = [{ time: start, value: lastValues[key] }].concat(received[key] || []);
 				}
 			}
 
-			if (Object.keys(calc.avrg).length > 1) {
-				fakegato._addEntry(calc.avrg);
+			for (const key of Object.keys(received)) {
+				var values = received[key];
+				var last = values[values.length - 1].value;
+				lastValues[key] = last;
+				if (STATES.includes(key)) { // a state has no average
+					avrg[key] = last;
+					continue;
+				}
+				var sum = 0, duration = 0, previous = -Infinity;
+				values.forEach((val, i) => {
+					// never backwards nor in the future, even if the clock changes
+					var from = Math.min(now, Math.max(previous, val.time));
+					var to = i + 1 < values.length ? Math.min(now, Math.max(from, values[i + 1].time)) : now;
+					previous = from;
+					sum += val.value * (to - from);
+					duration += to - from;
+				});
+				avrg[key] = precisionRound(duration > 0 ? sum / duration : last, 2);
+				if (key == 'voc') // VOC expects integers
+					avrg[key] = Math.round(avrg[key]);
+			}
+
+			fakegato.lastValues = lastValues;
+			fakegato.averageTime = now;
+			avrg.time = Math.round(now); // set the time of the avrg
+
+			if (Object.keys(avrg).length > 1) {
+				fakegato._addEntry(avrg);
 				timer.emptyData(fakegato);
 			}
-			return calc.avrg;
+			return avrg;
 		}
 
 		registerEvents() {
@@ -613,6 +628,12 @@ module.exports = function (pHomebridge) {
 						homebridge.globalFakeGatoTimer.addData({ entry: entry, service: this });
 					else
 						this._addEntry({ time: entry.time, power: entry.power });
+					break;
+				case TYPE_THERMO:
+					if (!this.disableTimer)
+						homebridge.globalFakeGatoTimer.addData({ entry: entry, service: this });
+					else
+						this._addEntry(entry);
 					break;
 				case TYPE_CUSTOM:
 					if (!this.disableTimer)
